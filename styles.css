@@ -1,0 +1,140 @@
+.things4 {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--size-4-3);
+  gap: var(--size-4-3);
+}
+
+.things4-toolbar,
+.things4-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.things4-layout {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  min-height: 0;
+  flex: 1;
+  gap: var(--size-4-3);
+  container-type: inline-size;
+}
+
+.things4-panel {
+  overflow: auto;
+  min-width: 0;
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.things4-panel[open] {
+  width: 12rem;
+  min-width: 9rem;
+  max-width: 22rem;
+  resize: horizontal;
+}
+
+.things4-panel summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+}
+
+.things4-filters label,
+.things4-filters input[type="search"],
+.things4-form label {
+  display: block;
+  margin-block-start: var(--size-4-2);
+}
+
+.things4-filters select,
+.things4-filters input[type="search"],
+.things4-form input,
+.things4-form textarea {
+  display: block;
+  width: 100%;
+}
+
+.things4-form .things4-actions {
+  justify-content: flex-end;
+  margin-block-start: var(--size-4-4);
+}
+
+.things4-backlog {
+  display: grid;
+  align-content: start;
+  gap: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  min-height: 4rem;
+}
+
+.things4-task {
+  height: auto;
+  min-height: var(--input-height);
+  border-inline-start: 3px solid var(--things4-task-color);
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.things4-done { text-decoration: line-through; }
+.things4-empty { color: var(--text-muted); margin: 0; }
+.things4-conflict { table-layout: fixed; width: 100%; }
+.things4-conflict pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+
+.things4-calendar {
+  min-width: 0;
+  min-height: 0;
+  --fc-page-bg-color: var(--background-primary);
+  --fc-neutral-bg-color: var(--background-secondary);
+  --fc-neutral-text-color: var(--text-muted);
+  --fc-border-color: var(--background-modifier-border);
+  --fc-button-text-color: var(--text-normal);
+  --fc-button-bg-color: var(--interactive-normal);
+  --fc-button-border-color: var(--background-modifier-border);
+  --fc-button-hover-bg-color: var(--interactive-hover);
+  --fc-button-hover-border-color: var(--background-modifier-border);
+  --fc-button-active-bg-color: var(--interactive-accent);
+  --fc-button-active-border-color: var(--interactive-accent);
+  --fc-event-text-color: var(--text-on-accent);
+  --fc-list-event-hover-bg-color: var(--background-modifier-hover);
+  --fc-today-bg-color: var(--background-secondary);
+  --fc-now-indicator-color: var(--color-red);
+  --fc-highlight-color: var(--text-selection);
+}
+
+.things4-calendar .fc-toolbar {
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.things4-calendar .fc-toolbar-title { font-size: var(--font-ui-medium); }
+.things4-calendar .fc-button-active { color: var(--text-on-accent); }
+.things4-calendar .fc-event { cursor: pointer; }
+.things4-calendar .fc-event-main { overflow: hidden; }
+
+@container (max-width: 880px) {
+  .things4-layout > .things4-panel[open] { width: 9rem; }
+}
+
+.things4 { container-type: inline-size; }
+@container (max-width: 715px) {
+  .things4-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .things4-layout > .things4-panel[open] {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: 9rem;
+    resize: none;
+  }
+  .things4-filters { grid-area: 1 / 1; }
+  .things4-right { grid-area: 1 / 2; }
+  .things4-calendar { grid-area: 2 / span 2; }
+}
