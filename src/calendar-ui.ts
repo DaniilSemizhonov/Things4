@@ -1,0 +1,65 @@
+import { type App, Modal, Notice } from "obsidian";
+import { type CalendarEvent, type ImportedCalendar, MAX_ICS_BYTES } from "./ics-import.ts";
+import { t } from "./strings.ts";
+
+export function calendarError(error: unknown) {
+  const key = error instanceof Error ? error.message : "";
+  const message = t(key);
+  new Notice(message === key ? t("calendarError") : message);
+}
+
+export function addCalendar(app: App, actions: {
+  importFile: (name: string, content: string) => Promise<ImportedCalendar>;
+  subscribe: (url: string, name: string) => Promise<ImportedCalendar>;
+}) {
+  const modal = new Modal(app);
+  modal.setTitle(t("connectCalendar"));
+  const fileForm = modal.contentEl.createEl("form", { cls: "things4-form" });
+  const file = fileForm.createEl("label", { text: t("icsFile") }).createEl("input", {
+    type: "file", attr: { accept: ".ics,text/calendar", required: "" },
+  });
+  const upload = fileForm.createEl("button", { text: t("importIcs"), type: "submit" });
+  const linkForm = modal.contentEl.createEl("form", { cls: "things4-form" });
+  const name = linkForm.createEl("label", { text: t("calendarName") }).createEl("input", { type: "text" });
+  const url = linkForm.createEl("label", { text: t("calendarLink") }).createEl("input", {
+    type: "text", placeholder: "webcal://…", attr: { inputmode: "url", required: "" },
+  });
+  const subscribe = linkForm.createEl("button", { text: t("subscribeIcs"), type: "submit" });
+  const run = async (action: () => Promise<ImportedCalendar>) => {
+    if (upload.disabled) return;
+    upload.disabled = subscribe.disabled = true;
+    try {
+      const calendar = await action();
+      new Notice(`${t("calendarAdded")}: ${calendar.name}${calendar.parsed.skipped ? ` · ${t("icsSkipped")}: ${calendar.parsed.skipped}` : ""}`);
+      modal.close();
+    } catch (error) {
+      calendarError(error);
+    } finally {
+      upload.disabled = subscribe.disabled = false;
+    }
+  };
+  fileForm.onsubmit = event => {
+    event.preventDefault();
+    void run(async () => {
+      const selected = file.files?.[0];
+      if (!selected) throw new Error("invalidIcs");
+      if (selected.size > MAX_ICS_BYTES) throw new Error("icsTooLarge");
+      return actions.importFile(selected.name, await selected.text());
+    });
+  };
+  linkForm.onsubmit = event => {
+    event.preventDefault();
+    void run(() => actions.subscribe(url.value, name.value));
+  };
+  modal.open();
+}
+
+export function showCalendarEvent(app: App, calendar: ImportedCalendar, event: CalendarEvent, time: string) {
+  const modal = new Modal(app);
+  modal.setTitle(event.title || t("untitledCalendarEvent"));
+  modal.contentEl.createEl("p", { text: calendar.name });
+  if (time) modal.contentEl.createEl("p", { text: time });
+  if (event.location) modal.contentEl.createEl("p", { text: event.location });
+  modal.contentEl.createEl("small", { text: t("calendarReadOnly") });
+  modal.open();
+}

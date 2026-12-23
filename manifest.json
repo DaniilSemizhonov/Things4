@@ -1,7 +1,7 @@
 {
   "id": "things4",
   "name": "Things4",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.8.7",
   "description": "Plan Markdown tasks with a local calendar and time blocking.",
   "author": "Things4",

@@ -1,12 +1,17 @@
 import type { App, TFile } from "obsidian";
 import { newNote, readNote, sameValue } from "./frontmatter.ts";
 import { type Fields, type Patch, readTask, type Task } from "./model.ts";
+import { DEFAULT_TASK_FOLDER } from "./preferences.ts";
+import { readReminders } from "./reminders.ts";
+import { asFields, isSeriesDate, readSeries, type Series } from "./series.ts";
 
 export interface TaskEntry {
   file: TFile;
   fields: Fields;
   body: string;
   task: Task;
+  series: Series;
+  reminders: ReturnType<typeof readReminders>;
 }
 
 export class TaskIndex {
@@ -68,7 +73,9 @@ export class TaskIndex {
     const note = file.extension === "md" ? readNote(content) : undefined;
     const task = note && readTask(note.fields, file.basename);
     if (task && note) {
-      this.entries.set(file, { file, fields: note.fields, body: note.body, task });
+      const series = readSeries(note.fields, task.schedule);
+      const reminders = readReminders(note.fields.reminders);
+      this.entries.set(file, { file, fields: note.fields, body: note.body, task, series, reminders });
       this.notify();
     } else {
       this.remove(file);
@@ -93,7 +100,8 @@ export class TaskIndex {
   }
 }
 
-type Change = { fields: Fields; body?: string };
+type Change = { fields: Fields; body?: string; exceptions?: Fields };
+const RULE_FIELDS = ["recurrence", "recurrenceUntil", "scheduled", "startTime", "endTime", "endDate", "duration"];
 
 export class Conflict extends Error {
   readonly current: Change;
@@ -111,10 +119,12 @@ export class TaskCommands {
   private queue: Promise<unknown> = Promise.resolve();
   private app: App;
   private index: TaskIndex;
+  private getTaskFolder: () => string;
 
-  constructor(app: App, index: TaskIndex) {
+  constructor(app: App, index: TaskIndex, getTaskFolder = () => DEFAULT_TASK_FOLDER) {
     this.app = app;
     this.index = index;
+    this.getTaskFolder = getTaskFolder;
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -125,27 +135,69 @@ export class TaskCommands {
 
   create(title: string, patch: Patch, body: string) {
     return this.enqueue(async () => {
-      const folder = "Things4 Tasks";
-      if (!this.app.vault.getAbstractFileByPath(folder)) {
-        try {
-          await this.app.vault.createFolder(folder);
-        } catch (error) {
-          if (!this.app.vault.getFolderByPath(folder)) throw error;
-        }
-      }
+      const folder = this.getTaskFolder();
+      if (folder !== "/") await this.ensureFolders(folder);
       const id = crypto.randomUUID();
       const basename = title.replace(/[\\/:*?"<>|#[\]\u0000-\u001f]/g, " ").trim();
       const filename = `${Array.from(basename).slice(0, 60).join("") || "Task"}-${id.slice(0, 8)}.md`;
       const content = newNote({ type: "task", id, title, status: "todo", ...patch }, body);
-      const file = await this.app.vault.create(`${folder}/${filename}`, content);
+      const path = folder === "/" ? filename : `${folder}/${filename}`;
+      const file = await this.app.vault.create(path, content);
       this.index.update(file, content);
       return file;
     });
   }
 
+  private async ensureFolders(folder: string) {
+    let path = "";
+    for (const segment of folder.split("/")) {
+      path = path ? `${path}/${segment}` : segment;
+      if (this.app.vault.getFolderByPath(path)) continue;
+      if (this.app.vault.getAbstractFileByPath(path)) throw new Error("taskFolderConflict");
+      try {
+        await this.app.vault.createFolder(path);
+      } catch (error) {
+        if (!this.app.vault.getFolderByPath(path)) throw error;
+      }
+    }
+  }
+
   edit(entry: TaskEntry, patch: Patch, body?: string, override?: Change) {
     return this.enqueue(async () => {
       const applied = await this.write(entry.file, entry.fields.id, override ?? entry, { fields: patch, body });
+      if (applied) this.last = { file: entry.file, id: entry.fields.id, ...applied };
+    });
+  }
+
+  syncEdit(entry: TaskEntry, patch: Patch, override?: Change) {
+    return this.enqueue(async () => {
+      await this.write(entry.file, entry.fields.id, override ?? entry, { fields: patch });
+    });
+  }
+
+  editOccurrences(entry: TaskEntry, updates: Record<string, Patch | undefined>, override?: Change) {
+    return this.enqueue(async () => {
+      const expected = override ?? entry;
+      const previous = asFields(expected.fields.recurrenceOverrides);
+      const exceptions: Fields = Object.create(null);
+      const needsActiveRule = Object.values(updates).some(value => value !== undefined);
+      for (const [date, update] of Object.entries(updates)) {
+        if (!update) {
+          exceptions[date] = undefined;
+          continue;
+        }
+        const existing = previous?.[date];
+        const original = asFields(existing);
+        if (existing !== undefined && !original) throw new Error("invalidExceptions");
+        const occurrence = { ...original };
+        for (const [key, value] of Object.entries(update)) {
+          if (value === undefined) delete occurrence[key];
+          else occurrence[key] = value;
+        }
+        exceptions[date] = Object.keys(occurrence).length ? occurrence : undefined;
+      }
+      const applied = await this.write(entry.file, entry.fields.id, expected, { fields: {}, exceptions },
+        needsActiveRule ? Object.keys(updates) : undefined);
       if (applied) this.last = { file: entry.file, id: entry.fields.id, ...applied };
     });
   }
@@ -162,7 +214,7 @@ export class TaskCommands {
     });
   }
 
-  private async write(file: TFile, id: unknown, expected: Change, change: Change) {
+  private async write(file: TFile, id: unknown, expected: Change, change: Change, activeDates?: string[]) {
     if (this.app.vault.getAbstractFileByPath(file.path) !== file || file.extension !== "md") throw new Error("missingTask");
     let applied: { before: Change; after: Change } | undefined;
     const content = await this.app.vault.process(file, data => {
@@ -171,6 +223,16 @@ export class TaskCommands {
       const before: Change = { fields: Object.create(null) };
       const after: Change = { fields: Object.create(null) };
       const conflicts: Conflict["conflicts"] = [];
+      if (activeDates) {
+        const task = readTask(note.fields, file.basename)!;
+        const { rule } = readSeries(note.fields, task.schedule);
+        if (!activeDates.every(date => isSeriesDate(rule, date))) throw new Error("inactiveOccurrence");
+        for (const key of RULE_FIELDS) {
+          if (!sameValue(expected.fields[key], note.fields[key])) {
+            conflicts.push({ key, actual: note.fields[key], expected: expected.fields[key], proposed: note.fields[key] });
+          }
+        }
+      }
       for (const [key, proposed] of Object.entries(change.fields)) {
         const actual = note.fields[key];
         if (sameValue(actual, proposed)) continue;
@@ -186,10 +248,32 @@ export class TaskCommands {
         before.body = note.body;
         after.body = change.body;
       }
+      let replacements: Fields | undefined;
+      if (change.exceptions) {
+        const current = asFields(note.fields.recurrenceOverrides);
+        if (note.fields.recurrenceOverrides != null && !current) throw new Error("invalidExceptions");
+        const original = expected.exceptions ?? asFields(expected.fields.recurrenceOverrides);
+        for (const [date, proposed] of Object.entries(change.exceptions)) {
+          const actual = current?.[date];
+          if (sameValue(actual, proposed)) continue;
+          if (!sameValue(actual, original?.[date])) {
+            conflicts.push({ key: `recurrenceOverrides.${date}`, actual, expected: original?.[date], proposed });
+          }
+          before.exceptions ??= Object.create(null) as Fields;
+          after.exceptions ??= Object.create(null) as Fields;
+          before.exceptions[date] = actual;
+          after.exceptions[date] = proposed;
+          replacements ??= { ...current };
+          if (proposed === undefined) delete replacements[date];
+          else replacements[date] = proposed;
+        }
+      }
       if (conflicts.length) throw new Conflict(note, conflicts);
-      if (!Object.keys(after.fields).length && after.body === undefined) return data;
+      if (!Object.keys(after.fields).length && after.body === undefined && !replacements) return data;
       applied = { before, after };
-      return note.update(after.fields, after.body);
+      return note.update(replacements
+        ? { ...after.fields, recurrenceOverrides: Object.keys(replacements).length ? replacements : undefined }
+        : after.fields, after.body);
     });
     this.index.update(file, content);
     return applied;

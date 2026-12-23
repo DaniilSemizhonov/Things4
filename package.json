@@ -1,6 +1,6 @@
 {
   "name": "things4",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,10 +14,15 @@
     "@fullcalendar/daygrid": "6.1.22",
     "@fullcalendar/interaction": "6.1.22",
     "@fullcalendar/list": "6.1.22",
+    "@fullcalendar/luxon3": "6.1.22",
     "@fullcalendar/timegrid": "6.1.22",
+    "ical.js": "2.2.1",
+    "luxon": "3.7.2",
+    "timezones-ical-library": "3.2.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@types/luxon": "3.7.6",
     "esbuild": "0.28.2",
     "obsidian": "1.16.0",
     "typescript": "5.9.3"

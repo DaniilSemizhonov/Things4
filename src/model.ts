@@ -1,5 +1,10 @@
 export type Fields = Record<string, unknown>;
-export type Patch = Record<string, string | number | boolean | string[] | undefined>;
+export type Patch = Record<string, string | number | boolean | string[] | Subtask[] | Fields | undefined>;
+
+export interface Subtask extends Fields {
+  title: string;
+  done: boolean;
+}
 
 export type Schedule =
   | { kind: "backlog" }
@@ -12,6 +17,7 @@ export interface Task {
   priority: string;
   projects: string[];
   tags: string[];
+  subtasks: Subtask[] | undefined;
   due: string;
   duration?: number;
   schedule: Schedule;
@@ -24,6 +30,15 @@ export function text(value: unknown): string {
 
 export function strings(value: unknown): string[] {
   return (Array.isArray(value) ? value : [value]).map(text).filter(Boolean);
+}
+
+function readSubtasks(value: unknown): Subtask[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return;
+  if (value.every((item): item is Subtask => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    return typeof item.title === "string" && item.title.trim().length > 0 && typeof item.done === "boolean";
+  })) return value;
 }
 
 export function isDate(value: string): boolean {
@@ -58,6 +73,8 @@ export function readTask(fields: Fields, basename: string): Task | undefined {
   if (fields.type !== "task") return;
   const tags = strings(fields.tags);
   const warnings: string[] = [];
+  const subtasks = readSubtasks(fields.subtasks);
+  if (!subtasks) warnings.push("invalidSubtasks");
   const date = text(fields.scheduled);
   const start = text(fields.startTime);
   const end = text(fields.endTime);
@@ -84,7 +101,7 @@ export function readTask(fields: Fields, basename: string): Task | undefined {
     }
   }
   return {
-    tags, due, schedule, warnings,
+    tags, due, schedule, warnings, subtasks,
     title: text(fields.title).trim() || basename,
     status: typeof fields.status === "boolean" ? String(fields.status) : text(fields.status) || "todo",
     priority: text(fields.priority),
