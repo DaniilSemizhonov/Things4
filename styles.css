@@ -149,7 +149,7 @@
   color: var(--things4-muted);
 }
 
-.things4-projects, .things4-series-list { display: grid; gap: 3px; }
+.things4-projects { display: grid; gap: 3px; }
 .things4-project-row { display: flex; align-items: center; gap: 2px; }
 .things4-project-select {
   display: flex;
@@ -347,16 +347,26 @@
 }
 .things4-reminder-row label { margin: 0; }
 .things4-reminder-row input[type="checkbox"] { display: inline-block; width: auto; margin-inline-end: var(--size-4-2); }
-.things4-series { margin-block-start: var(--size-4-3); }
 .things4-exceptions input[type="checkbox"] { display: inline-block; width: auto; margin-inline-end: var(--size-4-2); }
 .things4-form label[hidden] { display: none; }
 .things4-folder-setting { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .things4-calendar-controls { display: grid; gap: 4px; margin-block: 6px; }
-.things4-calendar-controls button { justify-content: flex-start; padding-inline: 5px; font-size: 11px; }
+.things4-calendar-controls button {
+  justify-content: flex-start;
+  padding: 4px 8px;
+  height: auto;
+  min-width: 0;
+  min-height: var(--input-height, 28px);
+  white-space: normal;
+  text-align: start;
+  font-size: 11px;
+}
+.things4-settings-calendars .things4-calendar-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.things4-settings-calendars .things4-calendar-controls button { font-size: var(--font-ui-small, 13px); }
 .things4-calendar-source { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; margin-block: 4px; }
-.things4 .things4-calendar-source label { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; margin: 0; }
+.things4-settings-calendars .things4-calendar-source label { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; margin: 0; }
 .things4-calendar-source label > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.things4-calendar-source small { width: 100%; color: var(--things4-muted); font-size: 10px; }
+.things4-calendar-source small { width: 100%; color: var(--things4-muted, var(--text-muted)); font-size: 10px; }
 .things4-calendar-source .things4-icon-button { width: 21px; height: 23px; }
 .things4-calendar-import .things4-swatch { opacity: .7; width: 7px; height: 7px; }
 

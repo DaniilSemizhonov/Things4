@@ -4,7 +4,7 @@ import { CalDav, collectionUrl } from "./caldav.ts";
 import { syncId } from "./caldav-events.ts";
 import { chooseCalendarVersion, openCalDav } from "./caldav-ui.ts";
 import { syncCalendar } from "./calendar-sync.ts";
-import { addCalendar, calendarError } from "./calendar-ui.ts";
+import { addCalendar, type CalendarActions, calendarError } from "./calendar-ui.ts";
 import { readTimeZone, zoneName } from "./clock.ts";
 import { ExternalCalendars, type StoredCalendar } from "./external-calendars.ts";
 import { exportCalendar } from "./ics-export.ts";
@@ -56,7 +56,9 @@ export default class Things4 extends Plugin {
     }
     const index = this.index = new TaskIndex(this.app);
     const commands = new TaskCommands(this.app, index, () => this.preferences.taskFolder);
+    let settings: Things4Settings;
     const refreshViews = () => {
+      settings.refreshCalendars();
       for (const { view } of this.app.workspace.getLeavesOfType(PLANNER)) {
         if (view instanceof Planner) view.refreshAppearance();
       }
@@ -75,15 +77,19 @@ export default class Things4 extends Plugin {
     });
     const exportIcs = () => void this.exportIcs(index);
     const openSync = () => openCalDav(this.app, this.dav, (url, user, password) => this.syncCalDav(index, commands, url, user, password));
+    const calendarActions: CalendarActions = {
+      all: () => external.all(), connect, exportIcs,
+      update: async (id, change) => { await external.update(id, change); refreshViews(); },
+      refresh: async id => { await external.refresh(id); refreshViews(); },
+      remove: async id => { await external.remove(id); refreshViews(); },
+      openSync, syncScope: () => this.dav?.scope,
+    };
+    settings = new Things4Settings(this.app, this, () => this.preferences, change => this.savePreferences(change),
+      index, commands, calendarActions, () => this.projectColors);
+    this.register(() => settings.hide());
     this.registerView(PLANNER, leaf => new Planner(leaf, index, commands,
-      () => this.preferences, () => this.projectColors, (project, color) => this.saveProjectColor(project, color), {
-        all: () => external.all(), connect, exportIcs,
-        update: async (id, settings) => { await external.update(id, settings); refreshViews(); },
-        refresh: async id => { await external.refresh(id); refreshViews(); },
-        remove: async id => { await external.remove(id); refreshViews(); },
-        openSync, syncScope: () => this.dav?.scope,
-      }));
-    this.addSettingTab(new Things4Settings(this.app, this, () => this.preferences, change => this.savePreferences(change)));
+      () => this.preferences, () => this.projectColors, (project, color) => this.saveProjectColor(project, color), calendarActions));
+    this.addSettingTab(settings);
     this.addRibbonIcon("calendar-days", t("open"), () => void this.openPlanner());
     this.addCommand({ id: "open", name: t("open"), callback: () => void this.openPlanner() });
     this.addCommand({ id: "new-task", name: t("create"), callback: () => createTask(this.app, commands) });

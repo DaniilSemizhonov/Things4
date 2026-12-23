@@ -1,19 +1,32 @@
 import { type App, Notice, type Plugin, PluginSettingTab, Setting } from "obsidian";
+import type { ProjectColors } from "./appearance.ts";
+import { type CalendarActions, mountCalendarControls } from "./calendar-ui.ts";
 import { DEVICE_ZONE, zoneName, zoneOptions } from "./clock.ts";
+import { editExceptions, editSchedule, resolveEdit } from "./dialogs.ts";
 import { type CalendarPreferences, DEFAULT_TASK_FOLDER, GRID_STEPS, readTaskFolder, SNAP_STEPS, WEEKDAYS } from "./preferences.ts";
+import { asFields, frequencyOf } from "./series.ts";
+import type { TaskCommands, TaskIndex } from "./store.ts";
 import { locale, t } from "./strings.ts";
 
 export class Things4Settings extends PluginSettingTab {
+  private updateCalendarList?: () => void;
+  private stopSeriesUpdates?: () => void;
+
   constructor(
     app: App,
     plugin: Plugin,
     private getPreferences: () => CalendarPreferences,
     private updatePreferences: (change: Partial<CalendarPreferences>) => Promise<void>,
+    private index: TaskIndex,
+    private commands: TaskCommands,
+    private calendars: CalendarActions,
+    private getProjectColors: () => ProjectColors,
   ) {
     super(app, plugin);
   }
 
   display() {
+    this.hide();
     this.containerEl.empty();
     const weekday = new Intl.DateTimeFormat(locale(), { weekday: "long", timeZone: "UTC" });
     const minutes = new Intl.NumberFormat(locale(), { style: "unit", unit: "minute" });
@@ -23,6 +36,55 @@ export class Things4Settings extends PluginSettingTab {
     const zones = zoneOptions(this.getPreferences().timeZone);
     this.dropdown("timeZone", "timeZoneHint", zones, zone => zone === DEVICE_ZONE ? `${t("deviceZone")} (${zoneName(zone)})` : zone);
     this.taskFolderSetting();
+
+    new Setting(this.containerEl).setName(t("series")).setHeading();
+    this.seriesSettings(this.containerEl.createDiv());
+    new Setting(this.containerEl).setName(t("externalCalendars")).setHeading();
+    const calendars = this.containerEl.createDiv("things4-settings-calendars");
+    this.updateCalendarList = mountCalendarControls(this.app, calendars, this.calendars, this.getProjectColors);
+  }
+
+  refreshCalendars() {
+    this.updateCalendarList?.();
+  }
+
+  hide() {
+    this.stopSeriesUpdates?.();
+    this.stopSeriesUpdates = undefined;
+    this.updateCalendarList = undefined;
+  }
+
+  private seriesSettings(list: HTMLElement) {
+    const render = () => {
+      list.empty();
+      const entries = this.index.all().filter(entry => frequencyOf(entry.fields.recurrence))
+        .sort((left, right) => left.task.title.localeCompare(right.task.title));
+      if (!entries.length) list.createEl("p", { cls: "things4-empty", text: t("empty") });
+      for (const entry of entries) {
+        const row = new Setting(list).setName(entry.task.title).setDesc(t(frequencyOf(entry.fields.recurrence)!));
+        row.addButton(button => button.setButtonText(t("seriesSchedule")).onClick(() => {
+          editSchedule(this.app, entry, patch =>
+            resolveEdit(this.app, conflict => this.commands.edit(entry, patch, undefined, conflict?.current)));
+        }));
+        if (Object.keys(asFields(entry.fields.recurrenceOverrides) ?? {}).length) {
+          row.addButton(button => button.setButtonText(t("exceptions")).onClick(() => {
+            editExceptions(this.app, entry, dates => resolveEdit(this.app, conflict =>
+              this.commands.editOccurrences(entry, Object.fromEntries(dates.map(date => [date, undefined])), conflict?.current)));
+          }));
+        }
+      }
+    };
+    render();
+    const win = list.ownerDocument.defaultView ?? window;
+    let frame: number | undefined;
+    const unsubscribe = this.index.subscribe(() => {
+      if (frame !== undefined) return;
+      frame = win.requestAnimationFrame(() => { frame = undefined; render(); });
+    });
+    this.stopSeriesUpdates = () => {
+      unsubscribe();
+      if (frame !== undefined) win.cancelAnimationFrame(frame);
+    };
   }
 
   private taskFolderSetting() {

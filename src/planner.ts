@@ -6,8 +6,8 @@ import list from "@fullcalendar/list";
 import luxonPlugin from "@fullcalendar/luxon3";
 import timeGrid from "@fullcalendar/timegrid";
 import { ItemView, Menu, type Modal, type WorkspaceLeaf } from "obsidian";
-import { compareGroups, GROUP_MODES, groupKey, type GroupMode, PROJECT_PALETTE, type ProjectColor, type ProjectColors, taskColor } from "./appearance.ts";
-import { calendarError, showCalendarEvent } from "./calendar-ui.ts";
+import { compareGroups, GROUP_MODES, groupKey, type GroupMode, type ProjectColor, type ProjectColors, taskColor } from "./appearance.ts";
+import { type CalendarActions, showCalendarEvent, sourceColor } from "./calendar-ui.ts";
 import { calendarZone, dateInZone, DEVICE_ZONE, offsetLabel, zoneName } from "./clock.ts";
 import { editExceptions, editOccurrenceSchedule, editSchedule, editTask, resolveEdit } from "./dialogs.ts";
 import type { CalendarEvent, ImportedCalendar } from "./ics-import.ts";
@@ -21,16 +21,6 @@ import { chooseProjectColor, iconButton, workspaceUI } from "./workspace-ui.ts";
 export const PLANNER = "things4-planner";
 type PlannerItem = { entry: TaskEntry; occurrence?: Occurrence };
 type ExternalEvent = { source: ImportedCalendar; event: CalendarEvent };
-type CalendarActions = {
-  all: () => ImportedCalendar[];
-  connect: () => void;
-  exportIcs: () => void;
-  update: (id: string, settings: { enabled?: boolean; color?: ProjectColor }) => Promise<void>;
-  refresh: (id: string) => Promise<void>;
-  remove: (id: string) => Promise<void>;
-  openSync: () => void;
-  syncScope: () => string | undefined;
-};
 
 export class Planner extends ItemView {
   private calendar?: Calendar;
@@ -45,7 +35,6 @@ export class Planner extends ItemView {
   private readonly visible = new Map<string, TaskEntry>();
   private readonly calendarItems = new Map<string, PlannerItem>();
   private readonly externalEvents = new Map<string, ExternalEvent>();
-  private readonly failedRefresh = new Set<string>();
   private nextId = 0;
   private grouping: GroupMode = "project";
   private readonly folded = new Set<string>();
@@ -59,7 +48,7 @@ export class Planner extends ItemView {
     leaf: WorkspaceLeaf, private index: TaskIndex, private commands: TaskCommands,
     private getPreferences: () => CalendarPreferences, private getProjectColors: () => ProjectColors,
     private setProjectColor: (project: string, color?: ProjectColor) => Promise<void>,
-    private external: CalendarActions,
+    private external: Pick<CalendarActions, "all" | "syncScope">,
   ) {
     super(leaf);
   }
@@ -91,16 +80,6 @@ export class Planner extends ItemView {
     const completed = left.createEl("label");
     const showCompleted = completed.createEl("input", { type: "checkbox" });
     completed.appendText(t("completed"));
-    const seriesPanel = left.createEl("details", { cls: "things4-series" });
-    seriesPanel.createEl("summary", { text: t("series") });
-    const seriesList = seriesPanel.createDiv("things4-series-list");
-    const calendars = left.createEl("details", { cls: "things4-series", attr: { open: "" } });
-    calendars.createEl("summary", { text: t("externalCalendars") });
-    const controls = calendars.createDiv("things4-calendar-controls");
-    controls.createEl("button", { text: t("connectCalendar"), type: "button" }).onclick = this.external.connect;
-    controls.createEl("button", { text: t("exportIcs"), type: "button" }).onclick = this.external.exportIcs;
-    controls.createEl("button", { text: t("caldavSync"), type: "button" }).onclick = this.external.openSync;
-    const calendarList = calendars.createDiv("things4-calendar-list");
     const tabs = right.createDiv({ cls: "things4-group-tabs", attr: { role: "group", "aria-label": t("groupBy") } });
     const backlog = right.createDiv("things4-backlog things4-panel-scroll");
     const grouping = GROUP_MODES.map(mode => {
@@ -276,8 +255,6 @@ export class Planner extends ItemView {
         this.visible.set(id, entry);
       }
       this.renderBacklog(backlog, ui.total);
-      this.renderSeries(seriesList);
-      this.renderCalendars(calendarList);
       this.calendar?.refetchEvents();
     };
     for (const control of [search, status.select, priority.select, showCompleted]) {
@@ -395,7 +372,7 @@ export class Planner extends ItemView {
     const events: EventInput[] = [];
     for (const source of this.external.all()) {
       if (!source.enabled) continue;
-      const color = this.calendarColor(source);
+      const color = sourceColor(source, this.getProjectColors());
       for (const event of source.parsed.inRange(start, end, this.viewZone)) {
         const id = `ics:${JSON.stringify([source.id, event.id])}`;
         this.externalEvents.set(id, { source, event });
@@ -408,64 +385,6 @@ export class Planner extends ItemView {
       }
     }
     return events;
-  }
-
-  private renderCalendars(list: HTMLElement) {
-    list.empty();
-    for (const source of this.external.all()) {
-      const row = list.createDiv("things4-calendar-source");
-      const title = row.createEl("label");
-      const toggle = title.createEl("input", { type: "checkbox" });
-      toggle.checked = source.enabled;
-      const dot = title.createEl("span", { cls: "things4-swatch" });
-      dot.style.setProperty("--things4-task-color", this.calendarColor(source));
-      title.createEl("span", { text: source.name });
-      toggle.onchange = async () => {
-        try {
-          await this.external.update(source.id, { enabled: toggle.checked });
-        } catch (error) {
-          toggle.checked = source.enabled;
-          calendarError(error);
-        }
-      };
-      iconButton(row, "palette", "calendarColor").onclick = () => {
-        chooseProjectColor(this.app, source.name, source.color,
-          color => this.external.update(source.id, { color }), "calendarColor");
-      };
-      if (source.url) {
-        const refresh = iconButton(row, "refresh-cw", "refreshCalendar");
-        refresh.onclick = async () => {
-          refresh.disabled = true;
-          this.failedRefresh.delete(source.id);
-          try {
-            await this.external.refresh(source.id);
-          } catch (error) {
-            this.failedRefresh.add(source.id);
-            calendarError(error);
-            this.renderCalendars(list);
-          }
-        };
-        if (source.fetchedAt) {
-          const formatter = new Intl.DateTimeFormat(locale(), { dateStyle: "short", timeStyle: "short" });
-          const updated = `${t("lastCalendarRefresh")}: ${formatter.format(source.fetchedAt)}`;
-          row.createEl("small", { text: this.failedRefresh.has(source.id) ? `${t("icsDownloadFailed")} · ${updated}` : updated });
-        }
-      }
-      const remove = iconButton(row, "x", "removeCalendar");
-      remove.onclick = async () => {
-        remove.disabled = true;
-        try {
-          await this.external.remove(source.id);
-        } catch (error) {
-          remove.disabled = false;
-          calendarError(error);
-        }
-      };
-    }
-  }
-
-  private calendarColor(source: ImportedCalendar) {
-    return source.color ? PROJECT_PALETTE[source.color] : taskColor(this.getProjectColors(), `ICS:${source.name}`);
   }
 
   private renderBacklog(el: HTMLElement, total: HTMLElement) {
@@ -529,15 +448,6 @@ export class Planner extends ItemView {
       }
       if (focus === key && !list.closest("[hidden]")) button.focus();
     }
-  }
-
-  private renderSeries(list: HTMLElement) {
-    list.empty();
-    for (const entry of this.visible.values()) {
-      if (!frequencyOf(entry.fields.recurrence)) continue;
-      this.taskButton(list, entry);
-    }
-    if (!list.childElementCount) list.createEl("p", { cls: "things4-empty", text: t("empty") });
   }
 
   private taskButton(list: HTMLElement, entry: TaskEntry): HTMLButtonElement {
