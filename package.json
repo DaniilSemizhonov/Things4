@@ -1,12 +1,12 @@
 {
   "name": "things4",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "npm run check && node esbuild.mjs",
     "check": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts test/*.test.mjs"
   },
   "engines": { "node": ">=22.18" },
   "dependencies": {

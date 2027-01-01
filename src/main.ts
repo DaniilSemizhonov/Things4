@@ -16,6 +16,7 @@ import { Things4Settings } from "./settings.ts";
 import { TaskCommands, TaskIndex } from "./store.ts";
 import { t } from "./strings.ts";
 import { timezoneComponent } from "./timezone-data.ts";
+import { Publication, openPublication, publicationLabel, readPublication, type PublicationConfig } from "./publication.ts";
 
 type CalDavState = { url: string; user: string; scope: string; zone: string; links: unknown };
 
@@ -27,6 +28,8 @@ export default class Things4 extends Plugin {
   private dav?: CalDavState;
   private syncing = false;
   private dataQueue = Promise.resolve();
+  private publicationConfig?: PublicationConfig;
+  private publication?: Publication;
 
   async onload() {
     const external = new ExternalCalendars(
@@ -43,6 +46,7 @@ export default class Things4 extends Plugin {
     );
     try {
       const data = asFields(await this.loadData());
+      this.publicationConfig = readPublication(data?.publication);
       this.preferences = readPreferences(data);
       this.projectColors = readProjectColors(data?.projectColors);
       external.load(data?.externalCalendars);
@@ -56,6 +60,22 @@ export default class Things4 extends Plugin {
     }
     const index = this.index = new TaskIndex(this.app);
     const commands = new TaskCommands(this.app, index, () => this.preferences.taskFolder);
+    const publication = this.publication = new Publication(this.publicationConfig,
+      config => this.queueData(async () => {
+        await this.saveData({ ...await this.loadData(), publication: config });
+        this.publicationConfig = config;
+      }),
+      async project => {
+        if (!publicationReady) throw new Error("Index not ready");
+        return exportCalendar(index.all().filter(entry => !project || entry.task.projects.includes(project)), {
+        timeZone: this.preferences.timeZone, timezoneComponent, deadlineLabel: t("due"),
+        });
+      });
+    let publicationReady = false;
+    this.register(index.subscribe(() => { if (publicationReady) publication.schedule(); }));
+    this.registerInterval(window.setInterval(() => { if (publicationReady) publication.schedule(); }, 300_000));
+    const publish = () => openPublication(this.app, publication,
+      [...new Set(index.all().flatMap(entry => entry.task.projects))].sort());
     let settings: Things4Settings;
     const refreshViews = () => {
       settings.refreshCalendars();
@@ -83,6 +103,7 @@ export default class Things4 extends Plugin {
       refresh: async id => { await external.refresh(id); refreshViews(); },
       remove: async id => { await external.remove(id); refreshViews(); },
       openSync, syncScope: () => this.dav?.scope,
+      publish,
     };
     settings = new Things4Settings(this.app, this, () => this.preferences, change => this.savePreferences(change),
       index, commands, calendarActions, () => this.projectColors);
@@ -98,16 +119,21 @@ export default class Things4 extends Plugin {
     this.addCommand({ id: "connect-calendar", name: t("connectCalendar"), callback: connect });
     this.addCommand({ id: "export-ics", name: t("exportIcs"), callback: exportIcs });
     this.addCommand({ id: "caldav-sync", name: t("caldavSync"), callback: openSync });
+    this.addCommand({ id: "publish-calendar", name: publicationLabel(), callback: publish });
 
     const { vault, workspace } = this.app;
     this.registerEvent(vault.on("create", file => { if (file instanceof TFile) void index.refresh(file); }));
     this.registerEvent(vault.on("modify", file => { if (file instanceof TFile) void index.refresh(file); }));
     this.registerEvent(vault.on("rename", file => { if (file instanceof TFile) index.rename(file); else void index.rebuild(); }));
     this.registerEvent(vault.on("delete", file => { if (file instanceof TFile) index.remove(file); else void index.rebuild(); }));
-    workspace.onLayoutReady(() => void index.rebuild());
+    workspace.onLayoutReady(() => void index.rebuild().then(() => {
+      publicationReady = true;
+      publication.schedule();
+    }));
   }
 
   onunload() {
+    this.publication?.stop();
     this.index?.stop();
     this.index = undefined;
   }
@@ -117,6 +143,7 @@ export default class Things4 extends Plugin {
       const preferences = { ...this.preferences, ...change };
       await this.writeData(preferences);
       this.preferences = preferences;
+      this.publication?.schedule();
       for (const { view } of this.app.workspace.getLeavesOfType(PLANNER)) {
         if (view instanceof Planner) view.updatePreferences(preferences);
       }
@@ -149,6 +176,7 @@ export default class Things4 extends Plugin {
       projectColors: Object.fromEntries(projectColors),
       externalCalendars: sources,
       calDav: dav,
+      publication: this.publicationConfig,
     });
   }
 

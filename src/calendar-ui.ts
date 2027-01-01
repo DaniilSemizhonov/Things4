@@ -12,6 +12,7 @@ export type CalendarActions = {
   refresh: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   openSync: () => void;
+  publish: () => void;
   syncScope: () => string | undefined;
 };
 
@@ -24,6 +25,7 @@ export function mountCalendarControls(app: App, parent: HTMLElement, actions: Ca
   controls.createEl("button", { text: t("connectCalendar"), type: "button" }).onclick = actions.connect;
   controls.createEl("button", { text: t("exportIcs"), type: "button" }).onclick = actions.exportIcs;
   controls.createEl("button", { text: t("caldavSync"), type: "button" }).onclick = actions.openSync;
+  controls.createEl("button", { text: locale() === "ru" ? "Публикация календаря" : "Publish calendar", type: "button" }).onclick = actions.publish;
   const list = parent.createDiv("things4-calendar-list");
   const failed = new Set<string>();
   const refreshing = new Set<string>();
