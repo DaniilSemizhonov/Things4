@@ -17,6 +17,7 @@ import { asFields, frequencyOf, type Occurrence, occurrencesInRange, type Schedu
 import { type TaskCommands, type TaskEntry, type TaskIndex } from "./store.ts";
 import { locale, t } from "./strings.ts";
 import { chooseProjectColor, iconButton, workspaceUI } from "./workspace-ui.ts";
+import type { PlannerSidebars } from "./sidebar.ts";
 
 export const PLANNER = "things4-planner";
 type PlannerItem = { entry: TaskEntry; occurrence?: Occurrence };
@@ -43,12 +44,14 @@ export class Planner extends ItemView {
   private viewZone = DEVICE_ZONE;
   private headingFormat?: Intl.DateTimeFormat;
   private zoneTimer?: number;
+  private detachSidebars?: () => void;
 
   constructor(
     leaf: WorkspaceLeaf, private index: TaskIndex, private commands: TaskCommands,
     private getPreferences: () => CalendarPreferences, private getProjectColors: () => ProjectColors,
     private setProjectColor: (project: string, color?: ProjectColor) => Promise<void>,
     private external: Pick<CalendarActions, "all" | "syncScope">,
+    private sidebars?: PlannerSidebars,
   ) {
     super(leaf);
   }
@@ -66,6 +69,7 @@ export class Planner extends ItemView {
       undo: () => void undoLast(this.app, this.commands),
       navigate: direction => this.calendar?.[direction](),
       view: view => this.calendar?.changeView(view),
+      sidebar: this.sidebars ? side => this.sidebars!.show(side, this.leaf) : undefined,
     });
     const { filters: left, search, right, calendarEl } = ui;
     const preferences = this.getPreferences();
@@ -277,6 +281,7 @@ export class Planner extends ItemView {
         this.updateTasks?.();
       });
     });
+    this.detachSidebars = this.sidebars?.attach(this.leaf, { left: ui.left, right: ui.right });
   }
 
   onResize() { this.calendar?.updateSize(); }
@@ -302,6 +307,8 @@ export class Planner extends ItemView {
   }
 
   async onClose() {
+    this.detachSidebars?.();
+    this.detachSidebars = undefined;
     this.unsubscribe?.();
     this.updateTasks = undefined;
     this.updateZoneBadge = undefined;

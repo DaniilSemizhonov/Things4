@@ -15,6 +15,7 @@ export function workspaceUI(root: HTMLElement, actions: {
   undo: () => void;
   navigate: (direction: "prev" | "today" | "next") => void;
   view: (view: string) => void;
+  sidebar?: (side: "left" | "right") => Promise<void>;
 }) {
   const layout = root.createDiv("things4-layout");
   const rail = layout.createEl("nav", { cls: "things4-rail", attr: { "aria-label": t("plannerControls") } });
@@ -86,9 +87,24 @@ export function workspaceUI(root: HTMLElement, actions: {
   searchToggle.onclick = () => { toggleFilters(true); search.focus(); };
   backlogToggle.onclick = () => toggleBacklog(right.hidden);
   closeRight.onclick = () => { toggleBacklog(false); backlogToggle.focus(); };
+  if (actions.sidebar) {
+    root.addClass("things4-native-layout");
+    left.hidden = false;
+    right.hidden = false;
+    closeLeft.remove();
+    closeRight.remove();
+    left.querySelector(".things4-panel-resize")?.remove();
+    right.querySelector(".things4-panel-resize")?.remove();
+    filtersToggle.removeAttribute("aria-expanded");
+    backlogToggle.removeAttribute("aria-expanded");
+    filtersToggle.onclick = () => { void actions.sidebar!("left"); };
+    backlogToggle.onclick = () => { void actions.sidebar!("right"); };
+    searchToggle.onclick = () => { void actions.sidebar!("left").then(() => search.focus()); };
+  }
 
   return {
-    filters, search, right, total, calendarEl, syncLayout,
+    filters, search, left, right, total, calendarEl,
+    syncLayout: actions.sidebar ? () => undefined : syncLayout,
     setDate(titleText: string, view: string) {
       title.setText(titleText);
       select.value = view;

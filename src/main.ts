@@ -1,4 +1,4 @@
-import { Notice, Plugin, requestUrl, TFile } from "obsidian";
+import { Notice, Platform, Plugin, requestUrl, TFile } from "obsidian";
 import { type ProjectColor, readProjectColors } from "./appearance.ts";
 import { CalDav, collectionUrl } from "./caldav.ts";
 import { syncId } from "./caldav-events.ts";
@@ -17,6 +17,7 @@ import { TaskCommands, TaskIndex } from "./store.ts";
 import { t } from "./strings.ts";
 import { timezoneComponent } from "./timezone-data.ts";
 import { Publication, openPublication, publicationLabel, readPublication, type PublicationConfig } from "./publication.ts";
+import { PlannerSidebars } from "./sidebar.ts";
 
 type CalDavState = { url: string; user: string; scope: string; zone: string; links: unknown };
 
@@ -30,6 +31,7 @@ export default class Things4 extends Plugin {
   private dataQueue = Promise.resolve();
   private publicationConfig?: PublicationConfig;
   private publication?: Publication;
+  private sidebars?: PlannerSidebars;
 
   async onload() {
     const external = new ExternalCalendars(
@@ -108,8 +110,9 @@ export default class Things4 extends Plugin {
     settings = new Things4Settings(this.app, this, () => this.preferences, change => this.savePreferences(change),
       index, commands, calendarActions, () => this.projectColors);
     this.register(() => settings.hide());
+    this.sidebars = Platform.isMobile ? undefined : new PlannerSidebars(this);
     this.registerView(PLANNER, leaf => new Planner(leaf, index, commands,
-      () => this.preferences, () => this.projectColors, (project, color) => this.saveProjectColor(project, color), calendarActions));
+      () => this.preferences, () => this.projectColors, (project, color) => this.saveProjectColor(project, color), calendarActions, this.sidebars));
     this.addSettingTab(settings);
     this.addRibbonIcon("calendar-days", t("open"), () => void this.openPlanner());
     this.addCommand({ id: "open", name: t("open"), callback: () => void this.openPlanner() });
@@ -230,10 +233,14 @@ export default class Things4 extends Plugin {
     const existing = workspace.getLeavesOfType(PLANNER)[0];
     if (existing) {
       await workspace.revealLeaf(existing);
+      await this.sidebars?.show("left", existing);
+      await this.sidebars?.show("right", existing);
       return;
     }
     const leaf = workspace.getLeaf("tab");
     await leaf.setViewState({ type: PLANNER, active: true });
     await workspace.revealLeaf(leaf);
+    await this.sidebars?.show("left", leaf);
+    await this.sidebars?.show("right", leaf);
   }
 }

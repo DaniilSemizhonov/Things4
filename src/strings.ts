@@ -1,6 +1,8 @@
 import { getLanguage } from "obsidian";
 
 const en = {
+  sidebarOpenPlanner: "Open Things4 to use this panel.",
+  sidebarError: "Could not open the Things4 sidebar. Try opening the calendar again.",
   open: "Open Things4", create: "New task", edit: "Edit task", openNote: "Open note",
   schedule: "Set schedule", unschedule: "Remove from schedule", complete: "Complete", reopen: "Reopen",
   undo: "Undo last edit", rebuild: "Rebuild task index", filters: "Filters", backlog: "Unscheduled",
@@ -81,6 +83,8 @@ const en = {
 };
 
 const ru: Record<keyof typeof en, string> = {
+  sidebarOpenPlanner: "Откройте Things4, чтобы пользоваться этой панелью.",
+  sidebarError: "Не удалось открыть боковую панель Things4. Попробуйте открыть календарь снова.",
   open: "Открыть Things4", create: "Новая задача", edit: "Редактировать задачу", openNote: "Открыть заметку",
   schedule: "Назначить расписание", unschedule: "Снять с расписания", complete: "Завершить", reopen: "Вернуть в работу",
   undo: "Отменить последнее изменение", rebuild: "Перестроить индекс задач", filters: "Фильтры",
