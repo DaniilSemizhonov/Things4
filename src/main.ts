@@ -233,14 +233,10 @@ export default class Things4 extends Plugin {
     const existing = workspace.getLeavesOfType(PLANNER)[0];
     if (existing) {
       await workspace.revealLeaf(existing);
-      await this.sidebars?.show("left", existing);
-      await this.sidebars?.show("right", existing);
       return;
     }
     const leaf = workspace.getLeaf("tab");
     await leaf.setViewState({ type: PLANNER, active: true });
     await workspace.revealLeaf(leaf);
-    await this.sidebars?.show("left", leaf);
-    await this.sidebars?.show("right", leaf);
   }
 }

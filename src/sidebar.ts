@@ -1,5 +1,6 @@
 import { ItemView, Notice, type Plugin, type WorkspaceLeaf } from "obsidian";
 import { t } from "./strings.ts";
+import { SidebarSwitch } from "./sidebar-switch.ts";
 
 type Side = "left" | "right";
 const TYPES = { left: "things4-filters", right: "things4-backlog" } as const;
@@ -11,8 +12,39 @@ export class PlannerSidebars {
   private active?: WorkspaceLeaf;
   private pending = new Map<Side, Promise<WorkspaceLeaf | undefined>>();
   private stopped = false;
+  private switching: SidebarSwitch<Record<Side, { leaf: WorkspaceLeaf | null; collapsed: boolean }>>;
 
   constructor(private plugin: Plugin) {
+    const workspace = plugin.app.workspace;
+    const dock = (side: Side) => side === "left" ? workspace.leftSplit : workspace.rightSplit;
+    this.switching = new SidebarSwitch({
+      capture: () => ({
+        left: { leaf: workspace.getMostRecentLeaf(workspace.leftSplit), collapsed: workspace.leftSplit.collapsed },
+        right: { leaf: workspace.getMostRecentLeaf(workspace.rightSplit), collapsed: workspace.rightSplit.collapsed },
+      }),
+      show: async current => {
+        for (const side of ["left", "right"] as const) {
+          if (!current()) return;
+          const leaf = await this.ensure(side);
+          if (!current() || !leaf) return;
+          this.render();
+          await workspace.revealLeaf(leaf);
+        }
+      },
+      restore: async (saved, current) => {
+        for (const side of ["left", "right"] as const) {
+          if (!current()) return;
+          const previous = saved[side];
+          if (previous.leaf && workspace.getLeavesOfType(previous.leaf.view.getViewType()).includes(previous.leaf)) {
+            await workspace.revealLeaf(previous.leaf);
+          }
+          if (!current()) return;
+          if (previous.collapsed) dock(side).collapse();
+          else dock(side).expand();
+        }
+      },
+      error: () => this.error(),
+    });
     for (const side of ["left", "right"] as const) {
       plugin.registerView(TYPES[side], leaf => new SidebarView(leaf, side, this));
     }
@@ -20,10 +52,15 @@ export class PlannerSidebars {
       if (leaf && this.panels.has(leaf)) {
         this.active = leaf;
         this.render();
+        void this.switching.select(true);
+      } else if (leaf && leaf.getRoot() !== workspace.leftSplit && leaf.getRoot() !== workspace.rightSplit &&
+          !(leaf.view instanceof SidebarView)) {
+        void this.switching.select(false);
       }
     }));
     plugin.register(() => {
       this.stopped = true;
+      void this.switching.stop();
       this.panels.clear();
       this.render();
     });
@@ -35,11 +72,12 @@ export class PlannerSidebars {
     this.render();
     this.plugin.app.workspace.onLayoutReady(() => {
       if (this.stopped || !this.panels.has(leaf)) return;
-      for (const side of ["left", "right"] as const) void this.ensure(side).catch(() => this.error());
+      if (this.plugin.app.workspace.getMostRecentLeaf() === leaf) void this.switching.select(true);
     });
     return () => {
       this.panels.delete(leaf);
       if (this.active === leaf) this.active = [...this.panels.keys()].at(-1);
+      if (!this.panels.size) void this.switching.select(false);
       this.render();
     };
   }
