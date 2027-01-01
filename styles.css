@@ -517,8 +517,20 @@
 }
 
 .things4-native-layout > .things4-layout {
-  grid-template-columns: 44px minmax(0, 1fr);
-  grid-template-areas: "rail workspace";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "workspace";
+}
+
+.things4-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--things4-muted);
+}
+
+.things4-toolbar-controls .things4-icon-button:hover {
+  background: var(--things4-hover);
+  color: var(--things4-ink);
 }
 
 .things4-native-sidebar > .things4-panel {

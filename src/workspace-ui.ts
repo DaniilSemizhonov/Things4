@@ -89,6 +89,13 @@ export function workspaceUI(root: HTMLElement, actions: {
   closeRight.onclick = () => { toggleBacklog(false); backlogToggle.focus(); };
   if (actions.sidebar) {
     root.addClass("things4-native-layout");
+    const controls = tools.createEl("nav", {
+      cls: "things4-toolbar-controls", attr: { "aria-label": t("plannerControls") },
+    });
+    controls.append(filtersToggle, searchToggle, backlogToggle, undo);
+    tools.prepend(controls);
+    undo.removeClass("things4-rail-bottom");
+    rail.remove();
     left.hidden = false;
     right.hidden = false;
     closeLeft.remove();
